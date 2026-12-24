@@ -45,6 +45,11 @@ export function playNotes(midis: number[], chord = false, spelled = true) {
   midis.forEach((m, i) => tone(m + shift, chord ? t : t + i * step, chord ? 1.1 : 0.5, chord ? 0.2 : 0.3));
   if (chord && midis.length) ring(1.5); else ring(midis.length * step + 0.6);
 }
+export function playChords(chords: number[][], gap = 0.9) {
+  const c = audio(), t = c.currentTime + 0.01, shift = -getState().settings.transpose;
+  chords.forEach((ch, i) => ch.forEach((m) => tone(m + shift, t + i * gap, gap * 1.1, 0.16)));
+  ring(chords.length * gap + 0.6);
+}
 export function click(at: number, level: 'accent' | 'beat' | 'sub', out?: AudioNode) {
   const c = audio(), o = c.createOscillator(), g = c.createGain();
   o.type = 'square'; o.frequency.value = level === 'accent' ? 1760 : level === 'beat' ? 1175 : 880;

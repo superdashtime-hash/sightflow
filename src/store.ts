@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from 'react';
 import { review, type Items, type Stat } from './engine/srs';
-import type { DrillCfg } from './music/questions';
+import { INSTRUMENTS, windsFrom } from './music/instruments';
+import { TYPE_NAME, type DrillCfg, type DrillType } from './music/questions';
 import type { RhythmCfg } from './music/rhythm';
 
-export type Instrument = 'piano' | 'guitar' | 'voice' | 'strings' | 'drums' | 'winds' | 'general';
+export type Mode = 'lesson' | 'sprint' | 'lives';
 export type InputMode = 'names' | 'piano' | 'mic' | 'midi';
 export interface Settings {
   theme: 'system' | 'light' | 'dark';
@@ -17,25 +18,27 @@ export type CustomDrill = { id: string; name: string; length: number } & ({ kind
 export interface Day { n: number; ok: number; ms: number; timed: number; xp: number }
 export interface State {
   v: 1;
-  profile: { onboarded: boolean; instrument: Instrument; level: 0 | 1 | 2 };
+  profile: { onboarded: boolean; instrument: string; level: 0 | 1 | 2 };
   settings: Settings;
   items: Items;
   days: Record<string, Day>;
   lessons: Record<string, { best: number; done: number }>;
   drills: CustomDrill[];
+  /** Best scores in timed games, keyed by game and drill. */
+  best: Record<string, number>;
 }
 export const STORAGE_KEY = 'sightflow:v1';
 export const DEFAULTS: State = {
   v: 1,
   profile: { onboarded: false, instrument: 'general', level: 0 },
   settings: { theme: 'system', sound: true, volume: 0.7, input: 'names', strictOctave: false, transpose: 0, latency: 0, midiId: 'all', goal: 100 },
-  items: {}, days: {}, lessons: {}, drills: [],
+  items: {}, days: {}, lessons: {}, drills: [], best: {},
 };
 
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
 const num = (x: unknown, d: number, lo = -Infinity, hi = Infinity) => (typeof x === 'number' && Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d);
 const oneOf = <T,>(x: unknown, list: readonly T[], d: T) => (list.includes(x as T) ? (x as T) : d);
-const TYPES = ['notes', 'landmarks', 'place', 'intervals', 'quality', 'accidentals', 'keys', 'chords', 'symbols7', 'nashville', 'tab', 'drums', 'meter', 'values', 'dynamics', 'articulation', 'navigation', 'roadmap'] as const;
+const TYPES = Object.keys(TYPE_NAME) as DrillType[];
 const METERS = ['4/4', '3/4', '2/4', '5/4', '6/8', '9/8', '12/8', '7/8'] as const;
 const TAGS = ['rests', 'eighths', 'dotted', 'sixteenths', 'syncopation', 'triplets'] as const;
 const subset = <T,>(x: unknown, all: readonly T[]) => (Array.isArray(x) ? all.filter((a) => x.includes(a)) : []);
@@ -51,8 +54,8 @@ function cleanDrill(x: unknown): CustomDrill | null {
       types, clefs: subset(c.clefs, ['treble', 'bass', 'alto', 'tenor'] as const), grand: !!c.grand,
       range: oneOf(c.range, ['landmarks', 'staff', 'ledger', 'all'] as const, 'staff'),
       key: c.key === 'any' ? 'any' : Math.round(num(c.key, 0, -7, 7)),
-      shape: oneOf(c.shape, ['single', 'measure'] as const, 'single'), doubles: !!c.doubles,
-      instrument: oneOf(c.instrument, ['guitar', 'bass'] as const, 'guitar'), adaptive: !!c.adaptive,
+      shape: oneOf(c.shape, ['single', 'measure'] as const, 'single'), doubles: !!c.doubles, ins: INSTRUMENTS.some((i) => i.id === c.ins) ? (c.ins as string) : undefined,
+      instrument: oneOf(c.instrument, ['guitar', 'bass', 'ukulele', 'mandolin', 'banjo'] as const, 'guitar'), adaptive: !!c.adaptive,
     },
   };
 }
@@ -72,15 +75,19 @@ export function sanitize(raw: unknown): State {
   }
   const lessons: State['lessons'] = {};
   for (const [k, v] of Object.entries(isObj(raw.lessons) ? raw.lessons : {})) if (isObj(v)) lessons[k] = { best: num(v.best, 0, 0, 5), done: num(v.done, 0, 0) };
+  const best: State['best'] = {};
+  for (const [k, v] of Object.entries(isObj(raw.best) ? raw.best : {})) if (k.length < 90) best[k] = num(v, 0, 0);
+  // `best` first appeared together with the full instrument list, so its absence marks an older save.
+  const saved = p.instrument === 'winds' && !isObj(raw.best) ? windsFrom(num(s.transpose, 0)) : p.instrument;
   return {
     v: 1,
-    profile: { onboarded: !!p.onboarded, instrument: oneOf(p.instrument, ['piano', 'guitar', 'voice', 'strings', 'drums', 'winds', 'general'] as const, 'general'), level: oneOf(p.level, [0, 1, 2] as const, 0) },
+    profile: { onboarded: !!p.onboarded, instrument: oneOf(saved, INSTRUMENTS.map((i) => i.id), 'general'), level: oneOf(p.level, [0, 1, 2] as const, 0) },
     settings: {
       theme: oneOf(s.theme, ['system', 'light', 'dark'] as const, d.theme), sound: typeof s.sound === 'boolean' ? s.sound : d.sound, volume: num(s.volume, d.volume, 0, 1),
       input: oneOf(s.input, ['names', 'piano', 'mic', 'midi'] as const, d.input), strictOctave: !!s.strictOctave, transpose: Math.round(num(s.transpose, 0, -24, 24)),
       latency: num(s.latency, 0, -200, 300), midiId: typeof s.midiId === 'string' ? s.midiId : 'all', goal: num(s.goal, d.goal, 20, 1000),
     },
-    items, days, lessons, drills: (Array.isArray(raw.drills) ? raw.drills : []).map(cleanDrill).filter((x): x is CustomDrill => !!x),
+    items, days, lessons, drills: (Array.isArray(raw.drills) ? raw.drills : []).map(cleanDrill).filter((x): x is CustomDrill => !!x), best,
   };
 }
 /** Combine two devices: the most recently practiced copy of each item wins; busier copy of each day wins. */
@@ -89,8 +96,10 @@ export function merge(a: State, b: State): State {
   for (const [k, v] of Object.entries(b.items)) if (!items[k] || v.last > items[k].last) items[k] = v;
   for (const [k, v] of Object.entries(b.days)) if (!days[k] || v.n > days[k].n) days[k] = v;
   for (const [k, v] of Object.entries(b.lessons)) lessons[k] = { best: Math.max(v.best, lessons[k]?.best ?? 0), done: Math.max(v.done, lessons[k]?.done ?? 0) };
+  const best = { ...a.best };
+  for (const [k, v] of Object.entries(b.best)) best[k] = Math.max(v, best[k] ?? 0);
   const have = new Set(a.drills.map((d) => d.id));
-  return { ...a, profile: a.profile.onboarded ? a.profile : b.profile, items, days, lessons, drills: [...a.drills, ...b.drills.filter((d) => !have.has(d.id))] };
+  return { ...a, profile: a.profile.onboarded ? a.profile : b.profile, items, days, lessons, best, drills: [...a.drills, ...b.drills.filter((d) => !have.has(d.id))] };
 }
 
 function load(): State {
@@ -110,6 +119,7 @@ if (typeof window !== 'undefined') window.addEventListener('storage', (e) => { i
 export function useStore<T>(sel: (s: State) => T): T {
   return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => sel(state));
 }
+export const saveBest = (key: string, score: number) => { const was = state.best[key] ?? 0; if (score > was) setState((s) => ({ ...s, best: { ...s.best, [key]: score } })); return was; };
 export const updateSettings = (p: Partial<Settings>) => setState((s) => ({ ...s, settings: { ...s.settings, ...p } }));
 
 export const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

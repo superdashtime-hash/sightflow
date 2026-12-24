@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { NoteGate, detectPitch, hzToMidi } from '../src/audio/pitch';
 import { mastery, review, unlocked, weight, type Items } from '../src/engine/srs';
 import { LESSONS } from '../src/music/lessons';
-import { INSTRUMENTS, PRESETS, RHYTHM_PRESETS, focusCfg, todayCfg } from '../src/music/presets';
+import { BOWED, BOXES, INSTRUMENTS, bowedFinger, instrumentOf, slideFor, spanOf, valvesFor } from '../src/music/instruments';
+import { PRESETS, RHYTHM_PRESETS, findPreset, focusCfg, pathFor, personalize, presetsFor, todayCfg } from '../src/music/presets';
 import { TYPE_NAME, makeQuestion, matches, positions, skillLabel, type DrillCfg, type DrillType } from '../src/music/questions';
 import { CELLS, METER_IDS, beatStarts, genRhythm, judge, parseCell, ticksOf, type RhythmTag } from '../src/music/rhythm';
-import { CLEFS, CLEF_BOTTOM, chordTones, dia, intervalQuality, keyAcc, keyName, keyTonic, midi, nameOf, nameOct, fromDia, parsePitch } from '../src/music/theory';
+import { CLEFS, CLEF_BOTTOM, chordTones, dia, intervalQuality, keyAcc, keyName, keyTonic, midi, nameOf, nameOct, fromDia, parsePitch, FRET_SHIFT, TUNING, spellMidi } from '../src/music/theory';
 import { DEFAULTS, merge, sanitize, streak, type State } from '../src/store';
 
 const rngOf = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
@@ -66,10 +67,11 @@ describe('questions', () => {
   });
   it('has valid presets, paths and lessons', () => {
     expect(new Set(LESSONS.map((l) => l.id)).size).toBe(LESSONS.length);
-    for (const i of INSTRUMENTS) { for (const id of i.lessons) expect(LESSONS.some((l) => l.id === id), id).toBe(true); for (const level of [0, 1, 2] as const) makeQuestion(todayCfg({ ...DEFAULTS, profile: { onboarded: true, instrument: i.id, level } }), { items: {}, recent: [] }); }
+    for (const i of INSTRUMENTS) { for (const id of pathFor(i)) expect(LESSONS.some((l) => l.id === id), id).toBe(true); for (const level of [0, 1, 2] as const) makeQuestion(todayCfg({ ...DEFAULTS, profile: { onboarded: true, instrument: i.id, level } }), { items: {}, recent: [] }); }
     for (const l of LESSONS) for (const c of l.cards) if (c.rhythm) expect(c.rhythm.cells.flatMap((x) => parseCell(x, 0)).reduce((s, n) => s + ticksOf(n), 0), `${l.id}: ${c.title}`).toBe(beatStarts(c.rhythm.meter).total);
     for (const l of LESSONS) if (l.practice?.href.startsWith('#/rhythm/')) expect(RHYTHM_PRESETS.some((r) => l.practice!.href.endsWith('/' + r.id))).toBe(true);
     expect(new Set(PRESETS.map((p) => p.id)).size).toBe(PRESETS.length);
+    for (const l of LESSONS) if (l.practice?.href.startsWith('#/play/')) expect(findPreset(l.practice.href.slice(7), DEFAULTS), l.practice.href).toBeTruthy();
   });
 });
 
@@ -132,3 +134,67 @@ describe('microphone', () => {
     expect(out).toEqual([60, 60, 62]);
   });
 });
+
+describe('instruments', () => {
+  it('spells every chord diagram with that chord\'s own notes, root included', () => {
+    for (const ins of Object.keys(BOXES) as (keyof typeof BOXES)[]) for (const [name, frets] of Object.entries(BOXES[ins])) {
+      const tun = [...TUNING[ins]].reverse(), m = name.match(/^([A-G]b?)(.*)$/)!;
+      const pcs = new Set([...frets].flatMap((ch, i) => (ch === 'x' ? [] : [(tun[i] + +ch) % 12]))), want = chordTones(parsePitch(m[1] + '4'), m[2] || 'maj').map((p) => midi(p) % 12);
+      for (const pc of pcs) expect(want, `${ins} ${name}`).toContain(pc);
+      expect(pcs.size, `${ins} ${name}`).toBeGreaterThanOrEqual(3); expect(pcs.has(want[0]) && pcs.has(want[1]), `${ins} ${name}`).toBe(true);
+    }
+  });
+  it('matches valves and slide to the harmonic series', () => {
+    const open = [60, 67, 72, 76, 79, 84], down: Record<string, number> = { 0: 0, 1: 2, 2: 1, 3: 3 };
+    for (let m = 54; m <= 84; m++) { const v = valvesFor(fromMidi(m), 0)!, sum = v.split('').reduce((s, x) => s + down[x], 0); expect(open, `midi ${m}: ${v}`).toContain(m + sum); }
+    for (let m = 40; m <= 65; m++) expect([46, 53, 58, 62, 65], `midi ${m}`).toContain(m + slideFor(fromMidi(m))! - 1);
+    // Concert B flat is open on euphonium and tuba.
+    expect(valvesFor(parsePitch('Bb2'), 14)).toBe('0'); expect(valvesFor(parsePitch('Bb1'), 26)).toBe('0');
+  });
+  it('fingers first position', () => {
+    expect(bowedFinger('violin', dia(parsePitch('F4')))).toEqual({ string: 'D', finger: 2 }); expect(bowedFinger('viola', dia(parsePitch('C4')))).toEqual({ string: 'G', finger: 3 });
+    expect(bowedFinger('cello', dia(parsePitch('F3')))).toEqual({ string: 'D', finger: 2 }); expect(bowedFinger('cello', dia(parsePitch('E2')))).toEqual({ string: 'C', finger: 3 });
+    for (const b of Object.values(BOWED)) for (let i = 1; i < 4; i++) expect(midi(parsePitch(b.strings[i])) - midi(parsePitch(b.strings[i - 1]))).toBe(7);
+  });
+  it('gives every instrument playable drills', () => {
+    for (const i of INSTRUMENTS) {
+      const [lo, hi] = spanOf(i), rng = rngOf(5);
+      expect(presetsFor(i).length, i.id).toBeGreaterThan(1); expect(pathFor(i).length, i.id).toBeGreaterThan(6);
+      for (const p of presetsFor(i)) for (let k = 0; k < 40; k++) {
+        const q = makeQuestion(p.cfg, { items: {}, recent: [], rng });
+        if (p.id === 'my-range' && q.answer.kind === 'seq') for (const s of q.answer.steps) { expect(dia(s.p), i.id).toBeGreaterThanOrEqual(lo); expect(dia(s.p), i.id).toBeLessThanOrEqual(hi); }
+      }
+    }
+  });
+  it('points shared drills at the right instrument', () => {
+    const valves = PRESETS.find((p) => p.id === 'valves')!.cfg, sax = instrumentOf('altosax');
+    expect(personalize(valves, instrumentOf('tuba')).ins).toBe('tuba'); expect(personalize(valves, sax).ins).toBeUndefined();
+    expect(personalize(PRESETS.find((p) => p.id === 'neck')!.cfg, instrumentOf('banjo')).instrument).toBe('banjo');
+  });
+  it('answers fretboard and concert pitch questions truthfully', () => {
+    const rng = rngOf(11);
+    for (let i = 0; i < 200; i++) {
+      const q = makeQuestion({ ...cfgOf('fretboard'), instrument: (['guitar', 'bass', 'ukulele', 'mandolin', 'banjo'] as const)[i % 5] }, { items: {}, recent: [], rng });
+      if (q.answer.kind !== 'fret') throw new Error();
+      const f = q.answer.ins, want = q.answer.midi; expect(TUNING[f].some((o, s) => !(f === 'banjo' && s === 4) && want - o >= 0 && want - o <= 5)).toBe(true);
+      expect(midi(q.score!.measures[0].notes[0].keys![0]) - want).toBe(FRET_SHIFT[f]);
+      const c = makeQuestion(cfgOf('concert'), { items: {}, recent: [], rng });
+      if (c.answer.kind !== 'choice' || c.sound.type !== 'notes') throw new Error();
+      expect(midi(parsePitch(c.answer.options[c.answer.correct].replace('♯', '#').replace('♭', 'b') + '4')) % 12).toBe((c.sound.midis[0] + 120) % 12);
+      expect(midi(c.score!.measures[0].notes[0].keys![0]) - c.sound.midis[0]).toBe(+c.skill.split(':')[1]);
+    }
+  });
+  it('keeps version 1.0 saves working', () => {
+    const old = JSON.parse(JSON.stringify({ ...DEFAULTS, profile: { onboarded: true, instrument: 'winds', level: 1 }, settings: { ...DEFAULTS.settings, transpose: 9 } })); delete old.best;
+    expect(sanitize(old).profile.instrument).toBe('altosax');
+    old.best = {}; expect(sanitize(old).profile.instrument).toBe('winds');
+    for (const id of ['piano', 'guitar', 'voice', 'strings', 'drums', 'general']) expect(sanitize({ ...old, profile: { ...old.profile, instrument: id } }).profile.instrument).toBe(id);
+  });
+  it('plays named grooves exactly as written', () => {
+    for (const p of RHYTHM_PRESETS) { const r = genRhythm(p.cfg, () => 1, rngOf(2)); expect(r.total, p.id).toBe(beatStarts(p.cfg.meter).total * p.cfg.bars); if (p.cfg.pattern) expect(r.cells[0].id).toBe(p.cfg.pattern[0]); else for (const c of r.cells) expect(CELLS.find((x) => x.id === c.id)!.tags, p.id).not.toContain('groove'); }
+    const on = genRhythm(RHYTHM_PRESETS.find((p) => p.id === 'clave')!.cfg, () => 1).onsets.filter((o) => !o.rest).map((o) => o.tick / 24);
+    expect(on).toEqual([0, 3, 6, 10, 12]);
+  });
+});
+const cfgOf = (t: DrillType): DrillCfg => ({ types: [t], clefs: ['treble'], range: 'staff', key: 0, shape: 'single' });
+const fromMidi = (m: number) => spellMidi(m);

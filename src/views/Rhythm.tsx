@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMidi } from '../audio/midi';
 import { audio, bus, click, tone } from '../audio/synth';
+import { Confetti, CountUp } from '../components/Fx';
 import ScoreView, { type ScoreLayout } from '../components/ScoreView';
 import { Btn, Icon, Page } from '../components/ui';
 import { weight } from '../engine/srs';
@@ -22,7 +23,7 @@ export function RhythmHub() {
   return (
     <Page title="Rhythm tapper" lead="Listen to one bar of clicks, then tap the rhythm you see. Use the spacebar, the tap pad or a MIDI key." action={<a className="key inline-flex min-h-12 items-center px-5 font-semibold" href="#/build/rhythm">Build your own</a>}>
       {mine.length > 0 && <><h2 className="mb-3 text-2xl">Your drills</h2><div className="mb-8 grid gap-3 sm:grid-cols-2">{mine.map((d) => row(`#/rhythm/${d.id}`, d.name, `${d.cfg.bars} bars`, d.cfg as RhythmCfg))}</div></>}
-      <div className="grid gap-3 sm:grid-cols-2">{RHYTHM_PRESETS.map((p) => row(`#/rhythm/${p.id}`, p.name, p.sub, p.cfg))}</div>
+      {[...new Set(RHYTHM_PRESETS.map((p) => p.group))].map((g) => <section key={g} className="mb-8"><h2 className="mb-3 text-2xl">{g}</h2><div className="stagger grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{RHYTHM_PRESETS.filter((p) => p.group === g).map((p) => row(`#/rhythm/${p.id}`, p.name, p.sub, p.cfg))}</div></section>)}
     </Page>
   );
 }
@@ -38,6 +39,7 @@ export default function RhythmPlay({ name, cfg }: { name: string; cfg: RhythmCfg
   const [flash, setFlash] = useState<{ t: string; c: string } | null>(null);
   const [res, setRes] = useState<{ r: TapResult; taps: number[] } | null>(null);
   const layout = useRef<ScoreLayout | null>(null);
+  const arm = useRef<SVGGElement>(null), [rip, setRip] = useState(0);
   const run = useRef<{ t0: number; out: GainNode; raf: number; taps: number[]; demo: boolean } | null>(null);
   const { beats, total: bar } = beatStarts(cfg.meter);
   const compound = METERS[cfg.meter].groups.every((g) => g === 'c');
@@ -50,6 +52,7 @@ export default function RhythmPlay({ name, cfg }: { name: string; cfg: RhythmCfg
     const r = run.current; run.current = null;
     if (r) { cancelAnimationFrame(r.raf); r.out.disconnect(); }
     layout.current?.svg.querySelector('.cursor')?.remove();
+    arm.current?.removeAttribute('transform');
     setBeat(-1); setFlash(null);
   }, []);
   useEffect(() => cleanup, [cleanup]);
@@ -89,6 +92,7 @@ export default function RhythmPlay({ name, cfg }: { name: string; cfg: RhythmCfg
       const inBar = ((tick % bar) + bar) % bar;
       const bi = beats.findIndex((x) => inBar >= x.t && inBar < x.t + x.len), id = Math.floor(tick / bar) * 100 + bi;
       if (id !== lastBeat && tick > -bar) { lastBeat = id; setBeat(bi); }
+      if (bi >= 0) { const at = Math.floor(tick / bar) * beats.length + bi + (inBar - beats[bi].t) / beats[bi].len; arm.current?.setAttribute('transform', `rotate(${26 * Math.cos(Math.PI * at)} 30 62)`); }
       const l = layout.current;
       if (l && tick >= 0 && tick < pat.total) {
         if (!cur || !cur.isConnected) {
@@ -111,7 +115,7 @@ export default function RhythmPlay({ name, cfg }: { name: string; cfg: RhythmCfg
     const c = audio(), ago = stamp ? Math.max(0, performance.now() - stamp) / 1000 : 0;
     const t = c.currentTime - ago - (c.outputLatency || c.baseLatency || 0) - getState().settings.latency / 1000 - r.t0;
     if (t < -0.2) return; // still counting in
-    r.taps.push(t);
+    r.taps.push(t); setRip((n) => n + 1);
     const d = expected.reduce((best, x) => (Math.abs(t - x) < Math.abs(best) ? t - x : best), Infinity);
     setFlash(Math.abs(d) <= 0.055 ? { t: 'On time', c: 'var(--ok)' } : Math.abs(d) < 0.2 ? { t: d < 0 ? 'Early' : 'Late', c: 'var(--warn)' } : { t: 'Extra tap', c: 'var(--bad)' });
   };
@@ -137,21 +141,21 @@ export default function RhythmPlay({ name, cfg }: { name: string; cfg: RhythmCfg
   const bias = res?.r.bias ?? null;
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-3xl flex-col pb-[max(1.25rem,env(safe-area-inset-bottom))] safe-top">
+    <div className="tapper mx-auto flex min-h-dvh max-w-3xl flex-col pb-[max(1.25rem,env(safe-area-inset-bottom))] safe-top">
       <header className="flex items-center gap-2 py-3">
         <a href="#/rhythm" aria-label="Back to rhythm drills" className="-ml-2 grid h-11 w-11 place-items-center rounded-xl text-mute"><Icon name="close" /></a>
         <h1 className="flex-1 text-xl">{name}</h1>
         <div className="flex gap-2" aria-hidden="true">{beats.map((b, i) => <span key={i} className={`h-4 rounded-full ${b.len > 48 ? 'w-6' : 'w-4'} ${beat === i ? (i === 0 ? 'bg-mark ring-2 ring-ink' : 'bg-accent') : 'bg-line'}`} />)}</div>
       </header>
-      <div className="card px-2 py-6"><ScoreView score={score} layoutRef={layout} maxScale={1.7} minScale={0.95} /></div>
+      <div className="tapper-score card px-2 py-6 short:py-1"><ScoreView score={score} layoutRef={layout} maxScale={1.7} minScale={0.95} /></div>
 
-      <div className="my-4 min-h-24" aria-live="polite">
+      <div className="tapper-info my-4 min-h-24 short:my-1 short:min-h-0" aria-live="polite">
         {phase === 'idle' && <p className="text-center text-mute">{cfg.meter}: {METERS[cfg.meter].feel}. You get one bar of clicks before you start.</p>}
-        {phase === 'count' && <p className="text-center font-display text-3xl font-bold">{beat < 0 ? 'Ready' : beat + 1}</p>}
-        {phase === 'play' && !demoing && <p className="text-center text-2xl font-bold" style={{ color: flash?.c }}>{flash?.t ?? 'Tap'}</p>}
+        {active && <div className="flex items-center justify-center gap-5"><svg viewBox="0 0 60 66" className="h-20 w-18 short:h-14" aria-hidden="true"><path d="M20 4h20l12 58H8z" fill="none" stroke="var(--edge)" strokeWidth="3" strokeLinejoin="round" /><g ref={arm}><line x1="30" y1="62" x2="30" y2="10" stroke="var(--accent)" strokeWidth="3" strokeLinecap="round" /><rect x="24" y="22" width="12" height="9" rx="3" fill="var(--mark)" stroke="var(--ink)" strokeWidth="1.5" /></g></svg>
+          <p className="min-w-28 font-display text-3xl font-bold" style={{ color: phase === 'play' ? flash?.c : undefined }}>{phase === 'count' ? (beat < 0 ? 'Ready' : beat + 1) : demoing ? 'Listen' : flash?.t ?? 'Tap'}</p></div>}
         {res && (
           <div className="rise">
-            <p className="text-center font-display text-4xl font-bold">{res.r.score}%</p>
+            <p className="text-center font-display text-4xl font-bold"><CountUp to={res.r.score} suffix="%" /></p>{res.r.score >= 90 && <Confetti />}
             <p className="mb-3 text-center text-mute">{count('on')} on time, {count('early')} early, {count('late')} late, {count('missed')} missed{res.r.extras.length ? `, ${res.r.extras.length} extra` : ''}{res.r.meanAbs !== null && ` · average ${Math.round(res.r.meanAbs * 1000)} ms off`}</p>
             <Lane res={res} expected={expected} end={pat.total * secs} barSecs={bar * secs} />
             {bias !== null && Math.abs(bias) > 0.035 && count('missed') <= expected.length / 3 && (
@@ -161,10 +165,10 @@ export default function RhythmPlay({ name, cfg }: { name: string; cfg: RhythmCfg
         )}
       </div>
 
-      <div className="mt-auto grid gap-3">
+      <div className="tapper-pad mt-auto grid gap-3">
         {active ? (
           <>
-            {!demoing && <button type="button" onPointerDown={(e) => { e.preventDefault(); tap(e.timeStamp); }} className="key min-h-44 touch-none text-2xl font-bold">Tap here<span className="mt-1 hidden text-base font-normal text-mute md:block">or press space</span></button>}
+            {!demoing && <button type="button" onPointerDown={(e) => { e.preventDefault(); tap(e.timeStamp); }} className="key relative min-h-44 touch-none overflow-hidden text-2xl font-bold short:min-h-28">{rip > 0 && <span key={rip} aria-hidden="true" className="ripple" />}Tap here<span className="mt-1 hidden text-base font-normal text-mute md:block">or press space</span></button>}
             <Btn onClick={() => { cleanup(); setPhase('idle'); }}>Stop</Btn>
           </>
         ) : (
@@ -172,7 +176,7 @@ export default function RhythmPlay({ name, cfg }: { name: string; cfg: RhythmCfg
             <label className="flex items-center gap-3 font-semibold">Tempo<input type="range" min={40} max={180} value={bpm} onChange={(e) => { setBpm(+e.target.value); setRes(null); setPhase('idle'); }} className="h-11 flex-1 accent-[var(--accent)]" /><span className="w-20 text-right tabular-nums">{bpm} BPM</span></label>
             <div className="grid grid-cols-2 gap-2.5">
               <Btn onClick={() => start(true)}>Hear it first</Btn>
-              <Btn onClick={fresh}>New rhythm</Btn>
+              {cfg.pattern ? <Btn onClick={() => { setBpm(Math.min(180, bpm + 8)); setRes(null); }}>8 BPM faster</Btn> : <Btn onClick={fresh}>New rhythm</Btn>}
               <Btn main className="col-span-2 min-h-14 text-lg" onClick={() => start(false)}>{res ? 'Try again' : 'Start tapping'}</Btn>
             </div>
           </>

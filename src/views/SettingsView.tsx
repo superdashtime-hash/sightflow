@@ -3,9 +3,10 @@ import { midiSupported, useMidi } from '../audio/midi';
 import { playNotes } from '../audio/synth';
 import InstallApp from '../components/InstallApp';
 import { Btn, Page, Segmented } from '../components/ui';
-import { INSTRUMENTS } from '../music/presets';
+import InstrumentPicker, { chooseInstrument, describeInstrument } from '../components/InstrumentPicker';
+import { instrumentOf } from '../music/instruments';
 import { midiName } from '../music/theory';
-import { DEFAULTS, dayKey, getState, merge, sanitize, setState, updateSettings, useStore, type Instrument, type State } from '../store';
+import { DEFAULTS, dayKey, getState, merge, sanitize, setState, updateSettings, useStore, type State } from '../store';
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => <section className="card mb-5 p-5"><h2 className="mb-4 text-2xl">{title}</h2><div className="grid gap-5">{children}</div></section>;
 const Row = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => <div className="grid items-center gap-2 sm:grid-cols-[1fr_minmax(0,18rem)] sm:gap-6"><div><b>{label}</b>{hint && <p className="text-sm text-mute">{hint}</p>}</div>{children}</div>;
@@ -45,8 +46,9 @@ export default function SettingsView() {
   const midi = useMidi(midiOn, s.midiId, (m) => { setLast(`Received ${midiName(m)}${Math.floor(m / 12) - 1}`); playNotes([m], false, false); });
   return (
     <Page title="Settings">
+      <div className="mx-auto max-w-3xl">
       <Section title="You">
-        <Row label="Instrument" hint="Sets your lesson path and today's practice"><select aria-label="Instrument" className="field w-full" value={p.instrument} onChange={(e) => setState((x) => ({ ...x, profile: { ...x.profile, instrument: e.target.value as Instrument } }))}>{INSTRUMENTS.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></Row>
+        <details className="group"><summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3"><span><b className="block">{instrumentOf(p.instrument).name}</b><span className="text-sm text-mute">{describeInstrument(instrumentOf(p.instrument))}. Sets your clefs, range, fingerings and lesson path.</span></span><span className="font-semibold text-accent group-open:hidden">Change</span></summary><div className="pt-3"><InstrumentPicker value={p.instrument} onChange={chooseInstrument} /></div></details>
         <Row label="Level"><Segmented label="Level" value={p.level} onChange={(level) => setState((x) => ({ ...x, profile: { ...x.profile, level } }))} options={[{ v: 0, t: 'New' }, { v: 1, t: 'Some' }, { v: 2, t: 'Advancing' }]} /></Row>
         <Row label="Daily goal"><Segmented label="Daily goal" value={s.goal} onChange={(goal) => updateSettings({ goal })} options={[50, 100, 200, 400].map((v) => ({ v, t: `${v} XP` }))} /></Row>
       </Section>
@@ -70,6 +72,7 @@ export default function SettingsView() {
         <div className="flex flex-wrap items-start gap-2.5"><Btn onClick={exportBackup}>Export backup</Btn><ImportBackup /></div>
         <div><button type="button" className="min-h-11 font-semibold text-bad underline" onClick={() => { if (confirm('Erase all progress, streaks and custom drills on this device? Export a backup first if you might want them back.')) { setState(() => DEFAULTS); location.hash = '#/learn'; } }}>Erase everything on this device</button></div>
       </Section>
+      </div>
     </Page>
   );
 }

@@ -18,6 +18,11 @@ export interface SNote {
   artic?: string; // vexflow articulation code
   dyn?: string; // letters from p m f s z
   slurNext?: boolean;
+  orn?: string; // vexflow ornament code
+  grace?: Pitch; // small note before this one
+  graceSlash?: boolean;
+  trem?: number;
+  arp?: boolean;
   lab?: string; // small caption under the staff
 }
 export interface SMeasure {
@@ -29,10 +34,12 @@ export interface SMeasure {
   text?: string; // right-aligned instruction, e.g. "D.S. al Coda"
   hairpin?: 'cresc' | 'dim';
   label?: string;
+  ottava?: boolean;
+  pedal?: boolean;
   final?: boolean;
 }
 export interface Score {
-  clef: Clef | 'grand' | 'percussion' | 'rhythm' | 'guitar' | 'bass4';
+  clef: Clef | 'grand' | 'percussion' | 'rhythm' | 'guitar' | 'bass4' | 'tab5';
   key?: number;
   time?: string;
   measures: SMeasure[];

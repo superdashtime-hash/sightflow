@@ -5,7 +5,7 @@ export const Q = 48;
 const BASE: Record<Dur, number> = { w: 192, h: 96, q: 48, '8': 24, '16': 12 };
 export const ticksOf = (n: Pick<SNote, 'dur' | 'dots' | 'trip'>) => (BASE[n.dur] * (n.dots ? 1.5 : 1) * (n.trip ? 2 : 3)) / 3;
 
-export type RhythmTag = 'rests' | 'eighths' | 'dotted' | 'sixteenths' | 'syncopation' | 'triplets';
+export type RhythmTag = 'rests' | 'eighths' | 'dotted' | 'sixteenths' | 'syncopation' | 'triplets' | 'groove';
 export const RHYTHM_TAGS: { id: RhythmTag; name: string }[] = [
   { id: 'eighths', name: 'Eighth notes' }, { id: 'rests', name: 'Rests' }, { id: 'dotted', name: 'Dotted rhythms' },
   { id: 'sixteenths', name: '16th notes' }, { id: 'syncopation', name: 'Syncopation' }, { id: 'triplets', name: 'Triplets' },
@@ -35,6 +35,17 @@ export const CELLS: Cell[] = [
   c('simple', 'sd8', 'Sixteenth + dotted eighth', '16 8.', '1 e', 1, 'syncopation', 'sixteenths'),
   c('simple', 'trip', 'Eighth-note triplet', '8t 8t 8t', '1 trip let', 1, 'triplets'),
   c('simple', 'qtrip', 'Quarter-note triplet', 'qt qt qt', '3 across 2 beats', 2, 'triplets', 'syncopation'),
+  c('simple', 'swing', 'Swung eighths', 'qt 8t', '1 (trip) let', 1, 'triplets'),
+  c('simple', 'tripr', 'Rest + two triplet eighths', '8rt 8t 8t', '(1) trip let', 1, 'triplets', 'rests'),
+  // Whole-bar grooves appear only in the drills that name them.
+  c('simple', 'tres', 'Tresillo (3 + 3 + 2)', 'q. q. q', '1 (2) & (3) 4', 4, 'groove'),
+  c('simple', 'clave2', 'Clave, two side', 'qr q q qr', '(1) 2 3 (4)', 4, 'groove'),
+  c('simple', 'bossa2', 'Bossa, second bar', 'qr q. q.', '(1) 2 (3) &', 4, 'groove'),
+  c('simple', 'charl', 'Charleston', 'q. 8 hr', '1 (2) & (3 4)', 4, 'groove'),
+  c('simple', 'back', 'Backbeat', 'qr q qr q', '(1) 2 (3) 4', 4, 'groove'),
+  c('simple', 'haba', 'Habanera', '8. 16 8 8', '1 a 2 &', 2, 'groove'),
+  c('simple', 'cinq', 'Cinquillo', '8 16 8 16 8', '1 & a (2) e &', 2, 'groove'),
+  c('compound', 'bell', '12/8 bell', 'q q 8 q q q 8', 'the West African standard pattern', 4, 'groove'),
   c('compound', 'cdq', 'Dotted quarter', 'q.', '1', 1),
   c('compound', 'cdh', 'Dotted half', 'h.', '1 (2)', 2),
   c('compound', 'c888', 'Three eighths', '8 8 8', '1 la li', 1, 'eighths'),
@@ -74,7 +85,7 @@ export function parseCell(src: string, beam: number): SNote[] {
   });
 }
 
-export interface RhythmCfg { meter: Meter; tags: RhythmTag[]; bpm: number; bars: number }
+export interface RhythmCfg { meter: Meter; tags: RhythmTag[]; bpm: number; bars: number; pattern?: string[] /* fixed cells, cycled */ }
 export interface Onset { tick: number; cell: number; m: number; n: number; rest: boolean; ticks: number }
 export interface RhythmPattern { cfg: RhythmCfg; measures: SMeasure[]; cells: { id: string; tick: number; len: number }[]; onsets: Onset[]; total: number }
 
@@ -94,6 +105,11 @@ export function genRhythm(cfg: RhythmCfg, weight: (cellId: string) => number, rn
     const notes: SNote[] = [];
     let i = 0, tick = m * barTotal, sounded = false;
     while (i < groups.length) {
+      if (cfg.pattern) {
+        const cell = cellById(cfg.pattern[cells.length % cfg.pattern.length])!;
+        put(cell);
+        continue;
+      }
       const g = groups[i];
       let run = 1;
       while (i + run < groups.length && groups[i + run] === g) run++;
@@ -108,7 +124,10 @@ export function genRhythm(cfg: RhythmCfg, weight: (cellId: string) => number, rn
       const w = opts.map((x) => focus(x) * weight(x.id) * (x.beats > 2 ? 0.35 : 1) * (/^\S*r$/.test(x.src) ? 0.3 : 1)); // whole-beat rests are seasoning, not the meal
       let r = rng() * w.reduce((a, b) => a + b, 0), k = 0;
       while (k < opts.length - 1 && (r -= w[k]) > 0) k++;
-      const cell = opts[k], ci = cells.length, start = tick;
+      put(opts[k]);
+    }
+    function put(cell: Cell) {
+      const ci = cells.length, start = tick;
       for (const n of parseCell(cell.src, i)) {
         const ticks = ticksOf(n);
         onsets.push({ tick, cell: ci, m, n: notes.length, rest: !!n.rest, ticks });

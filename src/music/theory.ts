@@ -133,8 +133,10 @@ export function intervalQuality(a: Pitch, b: Pitch): string {
 
 // ---- Fretted instruments ----------------------------------------------
 /** Sounding MIDI pitch of each open string, string 1 (highest) first. */
-export const TUNING = { guitar: [64, 59, 55, 50, 45, 40], bass: [43, 38, 33, 28] };
-export const STRING_NAMES = { guitar: ['high E', 'B', 'G', 'D', 'A', 'low E'], bass: ['G', 'D', 'A', 'E'] };
+export const TUNING = { guitar: [64, 59, 55, 50, 45, 40], bass: [43, 38, 33, 28], ukulele: [69, 64, 60, 67], mandolin: [76, 69, 62, 55], banjo: [62, 59, 55, 50, 67] };
+/** Written minus sounding pitch on these instruments' staff notation. */
+export const FRET_SHIFT = { guitar: 12, bass: 12, ukulele: 0, mandolin: 0, banjo: 12 };
+export const STRING_NAMES = { guitar: ['high E', 'B', 'G', 'D', 'A', 'low E'], bass: ['G', 'D', 'A', 'E'], ukulele: ['A', 'E', 'C', 'G'], mandolin: ['E', 'A', 'D', 'G'], banjo: ['high D', 'B', 'G', 'low D', 'short G'] };
 export function spellMidi(m: number, flats = false): Pitch {
   const c = mod(m, 12), o = Math.floor(m / 12) - 1;
   const nat = SEMIS.indexOf(c);

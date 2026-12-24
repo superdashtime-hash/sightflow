@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { startMic, type MicFrame } from '../audio/mic';
 import type { MidiState } from '../audio/midi';
 import { CLEF_BOTTOM, LETTERS, MODNAMES, accLabel, fromDia, midiName, mod, type Clef } from '../music/theory';
@@ -31,7 +31,7 @@ export function NamePad({ accidentals, doubles, disabled, onAnswer }: { accident
         </div>
       )}
       <div className="grid grid-cols-7 gap-1.5">
-        {LETTERS.map((x, l) => <button key={x} type="button" disabled={disabled} onClick={() => send(l)} className="key min-h-16 px-0 text-xl font-bold disabled:opacity-60">{x}{accidentals && acc !== 0 && <span className="text-accent">{accLabel(acc)}</span>}</button>)}
+        {LETTERS.map((x, l) => <button key={x} type="button" disabled={disabled} onClick={() => send(l)} className="key min-h-16 px-0 text-xl short:min-h-12 font-bold disabled:opacity-60">{x}{accidentals && acc !== 0 && <span className="text-accent">{accLabel(acc)}</span>}</button>)}
       </div>
     </div>
   );
@@ -40,7 +40,7 @@ export function NamePad({ accidentals, doubles, disabled, onAnswer }: { accident
 const WHITE = [0, 2, 4, 5, 7, 9, 11], BLACK: [number, number][] = [[1, 0], [3, 1], [6, 3], [8, 4], [10, 5]];
 export function Piano({ clef, disabled, onAnswer, lit = {} }: { clef: Clef; disabled: boolean; onAnswer: (midi: number) => void; lit?: Record<number, string> }) {
   const strict = useStore((s) => s.settings.strictOctave);
-  const wide = typeof window !== 'undefined' && window.innerWidth >= 700;
+  const wide = useSyncExternalStore((f) => { addEventListener('resize', f); return () => removeEventListener('resize', f); }, () => innerWidth >= 700 && innerHeight > 520);
   const octs = wide ? 2 : 1;
   const home = clef === 'treble' ? 4 : clef === 'bass' ? (wide ? 2 : 3) : 3;
   const [shift, setShift] = useState(0);
@@ -58,7 +58,7 @@ export function Piano({ clef, disabled, onAnswer, lit = {} }: { clef: Clef; disa
           <Btn className="min-h-11" disabled={base + octs >= 8} onClick={() => setShift(shift + 1)}>Higher</Btn>
         </div>
       )}
-      <div className="relative h-40 touch-none select-none md:h-44" role="group" aria-label="Piano keyboard">
+      <div className="relative h-40 touch-none select-none md:h-44 short:h-28" role="group" aria-label="Piano keyboard">
         {whites.map((m, i) => (
           <button key={m} type="button" disabled={disabled} aria-label={`${midiName(m)}${strict ? Math.floor(m / 12) - 1 : ''}`} onPointerDown={() => !disabled && onAnswer(m)} onKeyDown={(e) => { if (!e.repeat && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); onAnswer(m); } }}
             className="absolute top-0 flex h-full items-end justify-center rounded-b-lg border border-[#a9b0c2] bg-white pb-2 text-sm font-semibold text-[#5a6276] active:bg-[#dfe5ff]"

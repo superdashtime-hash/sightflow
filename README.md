@@ -2,6 +2,14 @@
 
 Learn to read sheet music with short, adaptive drills. A static, offline-capable web app: React, TypeScript, Vite, Tailwind CSS and VexFlow. No server and no accounts; progress stays in the browser.
 
+## What is in it
+
+- **Instruments:** keyboards, fretted and bowed strings, voices, woodwind, brass and percussion. Choosing one sets the clefs, playable range, transposition, lesson path and drills, including TAB, fretboard, chord diagrams, valves, slide positions and string fingerings where they apply.
+- **Lessons:** short cards with sound, each ending in a five-question quiz.
+- **Drills:** notes, keys, scales, harmony, ear training, terms and more. Any reading drill can also be played as a 60-second sprint or with three lives.
+- **Flow:** name notes on a staff that keeps moving.
+- **Rhythm tapper:** generated rhythms, plus fixed grooves such as swing, son clave and habanera.
+
 ## Put it on GitHub Pages
 
 1. Create a GitHub repository and push this folder to its `main` branch.
@@ -27,15 +35,18 @@ The microphone, MIDI and installing need `https://` or `localhost`.
 | Path | What it does |
 |---|---|
 | `src/music/theory.ts` | Pitches, clefs, landmarks, keys, chords, tunings |
-| `src/music/questions.ts` | Builds every reading question from a drill configuration |
+| `src/music/instruments.ts` | Every instrument: clefs, range, transposition, fingering charts |
+| `src/music/questions.ts`, `questions-more.ts` | Build every question from a drill configuration |
 | `src/music/rhythm.ts` | Rhythm vocabulary, pattern generator, tap scoring |
 | `src/music/lessons.ts`, `presets.ts`, `symbols.ts` | Lessons, ready-made drills, instrument paths, markings |
 | `src/engine/srs.ts` | Spaced repetition, mastery and adaptive unlocking |
 | `src/audio/` | Synth, microphone pitch detection, MIDI |
 | `src/components/ScoreView.tsx` | Notation rendering |
+| `src/components/Boards.tsx` | Fretboard, chord diagrams and valves |
+| `src/views/Flow.tsx` | The moving-staff game |
 | `src/store.ts` | Saved state, backup validation and merging |
 
-To add a lesson, add an entry to `UNITS` in `lessons.ts`; the tests check that its rhythms fill the bar and its quiz works.
+To add an instrument, add a line to `INSTRUMENTS` in `instruments.ts`; its drills and lesson path follow from that. To add a lesson, add an entry to `UNITS` in `lessons.ts`; the tests check that its rhythms fill the bar and its quiz works.
 
 ## Browser support
 

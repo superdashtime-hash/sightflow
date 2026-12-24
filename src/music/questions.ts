@@ -1,20 +1,27 @@
 import { pick, unlocked, type Items } from '../engine/srs';
-import { DRUMS, ROADMAPS, SYMBOLS } from './symbols';
+import type { Fretted } from './instruments';
+import { CADENCES, SCALES, SOLFEGE, TRANSPOSERS, frettedOf, makeMore, tabClef } from './questions-more';
+import { DRUMS, ROADMAPS, RUDIMENTS, SYMBOLS, TERMS } from './symbols';
 import { METERS, METER_IDS, cellById, genRhythm, type Meter } from './rhythm';
 import type { Score, SNote, Target } from './score';
 import {
-  CLEF_BOTTOM, CLEF_NAME, LANDMARKS, NASHVILLE, P, QUALITIES, STRING_NAMES, TUNING,
-  chordSym, chordTones, degreeRoot, dia, fromDia, intervalQuality, keyAcc, keyCount, keyName, midi, mod, nameOf, nameOct,
+  CLEF_BOTTOM, CLEF_NAME, FRET_SHIFT, LANDMARKS, NASHVILLE, P, QUALITIES, STRING_NAMES, TUNING,
+  chordSym, chordTones, degreeRoot, dia, fromDia, intervalQuality, keyAcc, keyCount, keyName, midi, midiName, mod, parsePitch, nameOf, nameOct,
   nearestLandmark, posOf, positionHint, spellMidi, type Clef, type Pitch,
 } from './theory';
 
 export type DrillType = 'notes' | 'landmarks' | 'place' | 'intervals' | 'quality' | 'accidentals' | 'keys' | 'chords' | 'symbols7' | 'nashville'
-  | 'tab' | 'drums' | 'meter' | 'values' | 'dynamics' | 'articulation' | 'navigation' | 'roadmap';
+  | 'tab' | 'drums' | 'meter' | 'values' | 'dynamics' | 'articulation' | 'navigation' | 'roadmap'
+  | 'fretboard' | 'chordbox' | 'valves' | 'slide' | 'bowed' | 'scales' | 'inversions' | 'roman' | 'cadence' | 'enharm' | 'concert' | 'solfege'
+  | 'ear' | 'earchord' | 'melody' | 'ornaments' | 'bowing' | 'tempo' | 'terms' | 'rudiments';
 export const TYPE_NAME: Record<DrillType, string> = {
   notes: 'Note reading', landmarks: 'Landmark notes', place: 'Place the note', intervals: 'Intervals by shape', quality: 'Interval quality',
   accidentals: 'Accidentals', keys: 'Key signatures', chords: 'Chords on the staff', symbols7: 'Chord symbols & slash chords', nashville: 'Nashville numbers',
   tab: 'TAB', drums: 'Drum notation', meter: 'Time signatures', values: 'Note & rest values',
   dynamics: 'Dynamics', articulation: 'Articulations', navigation: 'Navigation signs', roadmap: 'Roadmaps',
+  fretboard: 'Find it on the neck', chordbox: 'Chord diagrams', valves: 'Brass valves', slide: 'Trombone slide', bowed: 'String and finger', scales: 'Scales and modes',
+  inversions: 'Inversions', roman: 'Roman numerals', cadence: 'Cadences', enharm: 'Enharmonic notes', concert: 'Concert pitch', solfege: 'Solfege',
+  ear: 'Intervals by ear', earchord: 'Chords by ear', melody: 'Match the melody', ornaments: 'Ornaments', bowing: 'Bowing and plucking', tempo: 'Tempo words', terms: 'Italian terms', rudiments: 'Snare rudiments',
 };
 export type NoteRange = 'landmarks' | 'staff' | 'ledger' | 'all';
 export interface DrillCfg {
@@ -25,7 +32,9 @@ export interface DrillCfg {
   key: number | 'any';
   shape: 'single' | 'measure';
   doubles?: boolean; // include double sharps / flats
-  instrument?: 'guitar' | 'bass';
+  instrument?: Fretted; // for TAB and fretboard drills
+  ins?: string; // instrument id, for fingering drills
+  span?: [number, number]; // diatonic limits, so notes stay playable
   meters?: Meter[];
   /** Keep the item pool small and grow it as the player improves. */
   adaptive?: boolean;
@@ -37,16 +46,22 @@ export interface Step { p: Pitch; t: Target; skills: string[]; hint: string }
 export type Answer =
   | { kind: 'seq'; steps: Step[] }
   | { kind: 'set'; pitches: Pitch[] }
-  | { kind: 'choice'; options: string[]; correct: number }
+  | { kind: 'choice'; options: string[]; correct: number; scores?: Score[] }
+  | { kind: 'fret'; ins: Fretted; midi: number }
+  | { kind: 'valves'; combo: string }
   | { kind: 'circle'; pos: number; minor: boolean }
   | { kind: 'place'; clef: Clef; p: Pitch };
-export type Sound = { type: 'notes'; midis: number[]; chord?: boolean } | { type: 'drum'; id: string } | { type: 'none' };
+export type Sound = { type: 'notes'; midis: number[]; chord?: boolean } | { type: 'chords'; chords: number[][] } | { type: 'drum'; id: string } | { type: 'none' };
 export interface Question {
   type: DrillType;
   skill: string;
   prompt: string;
   score: Score | null;
   big?: string; // large typeset text such as a chord symbol
+  sub?: string;
+  visual?: { kind: 'box'; frets: string };
+  listen?: boolean; // heard, not read: plays by itself and shows `reveal` afterwards
+  reveal?: Score;
   answer: Answer;
   explain: string;
   sound: Sound;
@@ -57,7 +72,11 @@ export interface Ctx { items: Items; recent: string[]; rng?: () => number }
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-export function positions(clef: Clef, range: NoteRange): number[] {
+export function positions(clef: Clef, range: NoteRange, span?: [number, number]): number[] {
+  const all = everyPosition(clef, range), fit = span && all.filter((d) => d >= span[0] && d <= span[1]);
+  return fit && fit.length >= 3 ? fit : all;
+}
+function everyPosition(clef: Clef, range: NoteRange): number[] {
   const b = CLEF_BOTTOM[clef];
   if (range === 'landmarks') return LANDMARKS[clef].map((x) => x.d);
   const out: number[] = [];
@@ -99,7 +118,7 @@ export function makeQuestion(cfg: DrillCfg, ctx: Ctx): Question {
       const key = drawKey();
       const acc = type === 'accidentals';
       const draw = (c: Clef, near?: number) => {
-        let pool = positions(c, cfg.range);
+        let pool = positions(c, cfg.range, cfg.span);
         pool = narrow(pool, (d) => noteSkill(c, d)) ?? (cfg.adaptive ? unlocked(pool, (d) => noteSkill(c, d), ctx.items, 6) : pool);
         // Within a measure, favor singable motion so players practice contour, not random dots.
         if (near !== undefined) { const close = pool.filter((d) => d !== near && Math.abs(d - near) <= 5); if (close.length) pool = close; }
@@ -171,7 +190,7 @@ export function makeQuestion(cfg: DrillCfg, ctx: Ctx): Question {
       };
     }
     case 'place': {
-      const pool = positions(clef, cfg.range === 'ledger' ? 'ledger' : cfg.range === 'landmarks' ? 'landmarks' : cfg.range);
+      const pool = positions(clef, cfg.range === 'ledger' ? 'ledger' : cfg.range === 'landmarks' ? 'landmarks' : cfg.range, cfg.span);
       const d = open(pool, (x) => noteSkill(clef, x), 6);
       const p = fromDia(d);
       return {
@@ -277,23 +296,24 @@ export function makeQuestion(cfg: DrillCfg, ctx: Ctx): Question {
       };
     }
     case 'tab': {
-      const ins = cfg.instrument ?? 'guitar', tun = TUNING[ins];
+      const ins = frettedOf(cfg), tun = TUNING[ins];
       const all: { s: number; f: number }[] = [];
-      for (let f = 0; f <= 7; f++) for (let s = tun.length; s >= 1; s--) all.push({ s, f });
+      // The banjo's short fifth string is played open.
+      for (let f = 0; f <= 7; f++) for (let s = tun.length; s >= 1; s--) if (!(ins === 'banjo' && s === 5 && f)) all.push({ s, f });
       const natural = (x: { s: number; f: number }) => spellMidi(tun[x.s - 1] + x.f).a === 0;
       const list = [...all.filter((x) => x.f <= 3 && natural(x)), ...all.filter((x) => x.f <= 3 && !natural(x)), ...all.filter((x) => x.f > 3)];
       const id = (x: { s: number; f: number }) => `t:${ins}:${x.s}:${x.f}`;
       const tabHint = (x: { s: number; f: number }, p: Pitch) => `The number is the fret, the line is the string: ${STRING_NAMES[ins][x.s - 1]} string, ${x.f ? `fret ${x.f}` : 'open'} = ${nameOf(p)}.`;
-      const clefT = ins === 'guitar' ? 'guitar' as const : 'bass4' as const;
+      const clefT = tabClef(ins), staff: Clef = ins === 'bass' ? 'bass' : 'treble';
       if (rng() < 0.35) {
         const x = open(list, id, 8), m = tun[x.s - 1] + x.f, p = spellMidi(m);
-        const written = { ...p, o: p.o + 1 }; // guitar and bass sound an octave below written
+        const written = { ...p, o: p.o + FRET_SHIFT[ins] / 12 }; // guitar, bass and banjo sound an octave below written
         const label = (y: { s: number; f: number }) => `${cap(STRING_NAMES[ins][y.s - 1])} string, ${y.f ? `fret ${y.f}` : 'open'}`;
         return {
-          type, clef: ins === 'guitar' ? 'treble' : 'bass', skill: id(x), accidentals: false, prompt: `Where do you play this on ${ins}?`,
-          score: { clef: ins === 'guitar' ? 'treble' : 'bass', measures: [{ notes: [{ keys: [written], dur: 'w' }] }] },
+          type, clef: staff, skill: id(x), accidentals: false, prompt: `Where do you play this on ${ins}?`,
+          score: { clef: staff, measures: [{ notes: [{ keys: [written], dur: 'w' }] }] },
           answer: choice(label(x), all.filter((y) => y.f <= 5 && tun[y.s - 1] + y.f !== m && Math.abs(y.s - x.s) <= 1).map(label)),
-          explain: `${nameOf(p)} is on the ${STRING_NAMES[ins][x.s - 1]} string, ${x.f ? `fret ${x.f}` : 'open'}. ${cap(ins)} sounds an octave lower than written.`,
+          explain: `${nameOf(p)} is on the ${STRING_NAMES[ins][x.s - 1]} string, ${x.f ? `fret ${x.f}` : 'open'}. ${FRET_SHIFT[ins] ? `${cap(ins)} sounds an octave lower than written.` : ''}`,
           sound: { type: 'notes', midis: [m] },
         };
       }
@@ -360,7 +380,7 @@ export function makeQuestion(cfg: DrillCfg, ctx: Ctx): Question {
         sound: { type: 'none' },
       };
     }
-    case 'dynamics': case 'articulation': case 'navigation': {
+    case 'ornaments': case 'bowing': case 'dynamics': case 'articulation': case 'navigation': {
       const list = SYMBOLS.filter((s) => s.group === type);
       const s = open(list, (x) => `s:${x.id}`, 4), byName = rng() < 0.4;
       // Reading "D.S. al Coda" off the page would give the name away, so navigation always asks for meaning.
@@ -375,6 +395,7 @@ export function makeQuestion(cfg: DrillCfg, ctx: Ctx): Question {
       const r = open(ROADMAPS, (x) => `rm:${x.id}`, 3);
       return { type, skill: `rm:${r.id}`, accidentals: false, prompt: 'In what order do you play the measures?', score: r.score, answer: choice(r.order, r.wrong), explain: r.why, sound: { type: 'none' } };
     }
+    default: return makeMore(type, { cfg, ctx, clef, rng, any, shuffle, choice, open, key: drawKey });
   }
 }
 function fromKey(f: number, d: number): Pitch { const p = fromDia(d); p.a = keyAcc(f, p.l); return p; }
@@ -395,13 +416,30 @@ export function skillLabel(id: string): string {
     case 'k': return `${keyName(+a)} signature`;
     case 'c': return a === 'slash' ? 'Slash chords' : cap(QUALITIES[a]?.name ?? a);
     case 'nv': return `Nashville ${NASHVILLE[+a - 1]?.n}`;
-    case 't': return `${cap(STRING_NAMES[a as 'guitar'][+b - 1])} string ${+c ? `fret ${c}` : 'open'} (${a})`;
+    case 't': return `${cap(STRING_NAMES[a as Fretted][+b - 1])} string ${+c ? `fret ${c}` : 'open'} (${a})`;
     case 'd': return DRUMS.find((x) => x.id === a)?.name ?? a;
     case 'r': return cellById(a)?.name ?? a;
     case 'm': return `${a} time`;
     case 'v': return `Value: ${({ q: 'quarter', h: 'half', w: 'whole', '8': 'eighth', '16': '16th' } as Record<string, string>)[a.replace(/[rd]$/, '')]}${a.endsWith('r') ? ' rest' : a.endsWith('d') ? ' (dotted)' : ''}`;
     case 's': return SYMBOLS.find((x) => x.id === a)?.name ?? a;
     case 'rm': return ROADMAPS.find((x) => x.id === a)?.title ?? a;
+    case 'fb': return `${midiName(+b)} on the ${a} neck`;
+    case 'bx': return `${b.replace('Bb', 'B♭')} ${a} shape`;
+    case 'vl': return `Valves for ${nameOct(spellMidi(+b, true))}`;
+    case 'sl': return `Slide for ${nameOct(spellMidi(+a, true))}`;
+    case 'bw': return `${nameOct(fromDia(+b))} on ${a}`;
+    case 'sc': return `${SCALES.find((x) => x.id === a)?.name} scale`;
+    case 'inv': return ['Root position', '1st inversion', '2nd inversion', '3rd inversion'][+a];
+    case 'rn': return `Roman numeral ${['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'][+a - 1]}`;
+    case 'cd': return `${CADENCES.find((x) => x.id === a)?.name} cadence`;
+    case 'en': return `Enharmonics of ${nameOf(parsePitch(a + '4'))}`;
+    case 'tr': return `Transposing: ${TRANSPOSERS.find((x) => x.id === a)?.name}`;
+    case 'sf': return `Solfege: ${SOLFEGE[+a - 1]}`;
+    case 'er': return `Hearing ${+a === 12 ? 'octaves' : `${a} half steps`}`;
+    case 'ec': return `Hearing ${QUALITIES[a]?.name}s`.replace('7ths', '7th chords').replace('4ths', '4th chords');
+    case 'ml': return `Melody matching, level ${a}`;
+    case 'w': return TERMS.find((x) => x.id === a)?.word ?? a;
+    case 'ru': return RUDIMENTS.find((x) => x.id === a)?.name ?? a;
     default: return id;
   }
 }
