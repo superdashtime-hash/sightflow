@@ -1,0 +1,23 @@
+{
+  "id": "./",
+  "name": "SightFlow: Sheet Music Trainer",
+  "short_name": "SightFlow",
+  "description": "Short, adaptive drills that teach you to read any kind of sheet music.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f6f8",
+  "theme_color": "#2743c9",
+  "categories": ["education", "music"],
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Today's practice", "url": "./#/play/today" },
+    { "name": "Rhythm tapper", "url": "./#/rhythm" }
+  ]
+}
